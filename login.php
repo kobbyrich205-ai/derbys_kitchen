@@ -11,16 +11,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
         $error = 'The login session expired. Please try again.';
     } else {
-        $username = trim((string) ($_POST['username'] ?? ''));
+        $identifier = strtolower(trim((string) ($_POST['username'] ?? '')));
         $password = (string) ($_POST['password'] ?? '');
-        $attemptKey = 'login_attempts_' . hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? 'local') . $username);
+        $attemptKey = 'login_attempts_' . hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? 'local') . $identifier);
         $attempts = $_SESSION[$attemptKey] ?? ['count' => 0, 'until' => 0];
 
         if (time() < (int) $attempts['until']) {
             $error = 'Too many failed attempts. Try again later.';
         } else {
-            $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? AND is_active = 1 LIMIT 1");
-            $stmt->execute([$username]);
+            $stmt = $pdo->prepare("
+                SELECT * FROM users
+                WHERE (LOWER(username) = ? OR LOWER(email) = ?) AND is_active = 1
+                LIMIT 1
+            ");
+            $stmt->execute([$identifier, $identifier]);
             $user = $stmt->fetch();
 
             if ($user && password_verify($password, $user['password_hash'])) {
@@ -45,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $attempts['until'] = time() + 900;
             }
             $_SESSION[$attemptKey] = $attempts;
-            $error = 'Invalid username or password.';
+            $error = 'Invalid username, email, or password.';
         }
     }
 }
@@ -79,8 +83,8 @@ if (!preg_match('/^[a-zA-Z0-9_.\/-]+$/', $redirect) || str_starts_with($redirect
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token()) ?>">
             <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect) ?>">
             <div class="mb-3">
-                <label for="username" class="form-label fw-bold">Username</label>
-                <input id="username" name="username" type="text" class="form-control" autocomplete="username" required autofocus>
+                <label for="username" class="form-label fw-bold">Username or Email</label>
+                <input id="username" name="username" type="text" class="form-control" autocomplete="username" placeholder="username or name@example.com" required autofocus>
             </div>
             <div class="mb-4">
                 <label for="password" class="form-label fw-bold">Password</label>
@@ -90,6 +94,9 @@ if (!preg_match('/^[a-zA-Z0-9_.\/-]+$/', $redirect) || str_starts_with($redirect
                 </div>
             </div>
             <button type="submit" class="btn btn-warning w-100 fw-bold py-2">Sign In</button>
+            <div class="text-center mt-3">
+                <a href="forgot_password.php" class="text-decoration-none">Forgot password?</a>
+            </div>
         </form>
     </div>
 </main>

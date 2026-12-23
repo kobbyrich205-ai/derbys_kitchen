@@ -5,6 +5,7 @@ $currentUser = require_login();
 $items = $pdo->query("SELECT * FROM menu_items ORDER BY category, name")->fetchAll();
 $categories = array_unique(array_column($items, 'category'));
 $todayOrders = (int) $pdo->query("SELECT COUNT(*) FROM orders WHERE DATE(created_at) = CURDATE() AND voided_at IS NULL")->fetchColumn();
+$csrfToken = csrf_token();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -48,7 +49,10 @@ $todayOrders = (int) $pdo->query("SELECT COUNT(*) FROM orders WHERE DATE(created
         <div class="col-lg-8">
             <div class="mb-3">
                 <label for="menu-search" class="visually-hidden">Search menu</label>
-                <input id="menu-search" type="search" class="form-control" placeholder="Search for a dish..." autocomplete="off">
+                <div class="search-wrap">
+                    <span aria-hidden="true">⌕</span>
+                    <input id="menu-search" type="search" class="form-control" placeholder="Search for a dish... (Press /)" autocomplete="off">
+                </div>
             </div>
             <div class="mb-3 d-flex flex-wrap gap-2">
                 <button type="button" class="btn btn-dark btn-sm filter-btn active" data-category="all">All Items</button>
@@ -165,6 +169,8 @@ let checkoutInProgress = false;
 let activeCategory = 'all';
 let selectedPaymentMethod = 'Cash';
 let selectedOrderType = 'Dine-in';
+const csrfToken = <?= json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const cartStorageKey = 'derbys-kitchen-cart';
 
 function updateLiveClock() {
     const now = new Date();
@@ -182,12 +188,15 @@ function updateLiveClock() {
 }
 updateLiveClock();
 setInterval(updateLiveClock, 1000);
+restoreCart();
+renderCart();
 
 document.querySelectorAll('.order-type-btn').forEach(button => {
     button.addEventListener('click', () => {
         document.querySelectorAll('.order-type-btn').forEach(item => item.classList.remove('active'));
         button.classList.add('active');
         selectedOrderType = button.dataset.orderType;
+        persistCart();
     });
 });
 
@@ -203,6 +212,7 @@ document.querySelectorAll('.payment-btn').forEach(button => {
         } else {
             amountPaid.disabled = false;
         }
+        persistCart();
         calculateChange();
     });
 });
@@ -220,6 +230,18 @@ document.querySelectorAll('.cash-shortcut').forEach(button => {
 });
 document.getElementById('menu-search').addEventListener('input', applyMenuFilters);
 document.getElementById('payment-method').addEventListener('change', calculateChange);
+document.getElementById('quick-note').addEventListener('input', persistCart);
+
+document.addEventListener('keydown', event => {
+    if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        event.preventDefault();
+        document.getElementById('menu-search').focus();
+    }
+    if (event.key === 'Escape' && document.activeElement === document.getElementById('menu-search')) {
+        document.getElementById('menu-search').value = '';
+        applyMenuFilters();
+    }
+});
 
 function filterMenu(category, btn) {
     activeCategory = category;
@@ -240,6 +262,53 @@ function applyMenuFilters() {
         if (visible) visibleCount++;
     });
     document.getElementById('no-menu-results').classList.toggle('d-none', visibleCount > 0);
+}
+
+function persistCart() {
+    if (cart.length === 0) {
+        localStorage.removeItem(cartStorageKey);
+        return;
+    }
+    try {
+        localStorage.setItem(cartStorageKey, JSON.stringify({
+            cart,
+            orderType: selectedOrderType,
+            paymentMethod: selectedPaymentMethod,
+            quickNote: document.getElementById('quick-note').value
+        }));
+    } catch (_) {}
+}
+
+function restoreCart() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(cartStorageKey) || 'null');
+        if (!saved || !Array.isArray(saved.cart)) return;
+        cart = saved.cart.filter(item =>
+            menuItems[Number(item.id)] &&
+            Number.isInteger(Number(item.qty)) &&
+            Number(item.qty) > 0
+        ).map(item => ({
+            id: Number(item.id),
+            name: menuItems[Number(item.id)].name,
+            price: Number(menuItems[Number(item.id)].price),
+            qty: Math.min(Number(item.qty), 999)
+        }));
+        if (['Dine-in', 'Takeaway'].includes(saved.orderType)) {
+            selectedOrderType = saved.orderType;
+            document.querySelectorAll('.order-type-btn').forEach(button =>
+                button.classList.toggle('active', button.dataset.orderType === selectedOrderType)
+            );
+        }
+        if (['Cash', 'MoMo', 'Card'].includes(saved.paymentMethod)) {
+            selectedPaymentMethod = saved.paymentMethod;
+            document.querySelectorAll('.payment-btn').forEach(button =>
+                button.classList.toggle('active', button.dataset.method === selectedPaymentMethod)
+            );
+        }
+        document.getElementById('quick-note').value = typeof saved.quickNote === 'string' ? saved.quickNote : '';
+    } catch (_) {
+        localStorage.removeItem(cartStorageKey);
+    }
 }
 
 function addToCart(itemId) {
@@ -269,10 +338,12 @@ function clearCart(confirmFirst = true) {
     cart = [];
     document.getElementById('amount-paid').value = '';
     document.getElementById('quick-note').value = '';
+    localStorage.removeItem(cartStorageKey);
     renderCart();
 }
 
 function renderCart() {
+    persistCart();
     const container = document.getElementById('cart-items');
     const itemCount = cart.reduce((count, item) => count + item.qty, 0);
     document.getElementById('cart-count').textContent = itemCount;
@@ -322,7 +393,16 @@ function renderCart() {
         plus.className = 'btn btn-sm btn-outline-secondary py-0 px-2';
         plus.textContent = '+';
         plus.addEventListener('click', () => updateQty(item.id, 1));
-        controls.append(minus, qty, plus);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn btn-sm btn-link text-danger px-1';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', `Remove ${item.name}`);
+        remove.addEventListener('click', () => {
+            cart = cart.filter(i => i.id !== item.id);
+            renderCart();
+        });
+        controls.append(minus, qty, plus, remove);
 
         const subtotal = document.createElement('div');
         subtotal.className = 'fw-bold small';
@@ -343,6 +423,8 @@ function calculateChange() {
     const changeElement = document.getElementById('change-due');
     document.getElementById('change-due').textContent = change.toFixed(2);
     changeElement.closest('.d-flex').classList.toggle('text-warning', paid > 0 && paid < total);
+    const checkout = document.getElementById('checkout-btn');
+    checkout.classList.toggle('checkout-pulse', cart.length > 0 && paid >= total);
 }
 
 function setExactPayment() {
@@ -391,7 +473,8 @@ async function completeOrder() {
                 amount_paid: amountPaid,
                 payment_method: method,
                 order_type: orderType,
-                quick_note: quickNote
+                quick_note: quickNote,
+                csrf_token: csrfToken
             })
         });
         const data = await res.json();

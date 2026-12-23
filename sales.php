@@ -267,6 +267,15 @@ if (($_GET['export'] ?? '') === 'csv') {
 
     <div class="card shadow-sm report-card">
         <div class="card-body">
+            <div class="d-flex flex-wrap gap-2 justify-content-between mb-3 no-print">
+                <label for="sales-search" class="visually-hidden">Search sales</label>
+                <input id="sales-search" type="search" class="form-control" style="max-width:320px" placeholder="Search receipt, cashier, or payment...">
+                <select id="sales-status-filter" class="form-select" style="max-width:180px" aria-label="Filter by status">
+                    <option value="all">All statuses</option>
+                    <option value="active">Active</option>
+                    <option value="voided">Voided</option>
+                </select>
+            </div>
             <div class="table-responsive">
             <table class="table table-striped table-hover mb-0">
                 <thead class="table-dark">
@@ -331,5 +340,29 @@ if (($_GET['export'] ?? '') === 'csv') {
     </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const search = document.getElementById('sales-search');
+    const status = document.getElementById('sales-status-filter');
+    const rows = Array.from(document.querySelectorAll('.report-card tbody tr'));
+
+    function filterSales() {
+        const term = (search?.value || '').trim().toLowerCase();
+        const statusValue = status?.value || 'all';
+        let visible = 0;
+        rows.forEach(row => {
+            if (!row.querySelector('td')) return;
+            const text = row.textContent.toLowerCase();
+            const rowStatus = text.includes('voided') ? 'voided' : 'active';
+            const matches = (!term || text.includes(term)) && (statusValue === 'all' || rowStatus === statusValue);
+            row.hidden = !matches;
+            if (matches) visible++;
+        });
+    }
+
+    search?.addEventListener('input', filterSales);
+    status?.addEventListener('change', filterSales);
+});
+</script>
 </body>
 </html>

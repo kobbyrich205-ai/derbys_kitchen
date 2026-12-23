@@ -13,6 +13,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $data = json_decode(file_get_contents('php://input'), true);
 
+if (!isset($data['csrf_token'], $_SESSION['csrf_token'])
+    || !is_string($data['csrf_token'])
+    || !hash_equals((string) $_SESSION['csrf_token'], $data['csrf_token'])) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'The page session expired. Refresh and try again']);
+    exit;
+}
+
 if (!is_array($data) || empty($data['items']) || !is_array($data['items'])) {
     http_response_code(400);
     echo json_encode(['success' => false, 'message' => 'Empty order']);
