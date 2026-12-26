@@ -1,11 +1,13 @@
 <?php
-$host = 'localhost';
-$dbname = 'derbys_kitchen';
-$username = 'root';
-$password = '1234';
+// Railway provides the MYSQL* variables; the fallbacks are for a local MySQL.
+$host = getenv('MYSQLHOST') ?: 'localhost';
+$port = getenv('MYSQLPORT') ?: '3306';
+$dbname = getenv('MYSQLDATABASE') ?: 'derbys_kitchen';
+$username = getenv('MYSQLUSER') ?: 'root';
+$password = getenv('MYSQLPASSWORD') ?: '1234';
 
 try {
-    $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8", $username, $password, [
+    $pdo = new PDO("mysql:host=$host;port=$port;dbname=$dbname;charset=utf8", $username, $password, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
     ]);
@@ -65,6 +67,51 @@ try {
             KEY idx_reset_status (status),
             KEY idx_reset_user_status (user_id, status)
         ) ENGINE=InnoDB DEFAULT CHARSET=latin1
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS menu_items (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            name VARCHAR(100) NOT NULL,
+            category VARCHAR(50) NOT NULL,
+            price DECIMAL(10,2) NOT NULL,
+            PRIMARY KEY (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS orders (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            receipt_no VARCHAR(40) NOT NULL,
+            total_amount DECIMAL(12,2) NOT NULL,
+            amount_paid DECIMAL(12,2) NOT NULL,
+            change_due DECIMAL(12,2) NOT NULL DEFAULT 0,
+            payment_method VARCHAR(20) NOT NULL DEFAULT 'Cash',
+            order_type VARCHAR(20) NOT NULL DEFAULT 'Dine-in',
+            quick_note VARCHAR(255) DEFAULT NULL,
+            cashier_id INT UNSIGNED DEFAULT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            voided_at TIMESTAMP NULL DEFAULT NULL,
+            voided_by INT UNSIGNED DEFAULT NULL,
+            void_reason VARCHAR(255) DEFAULT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_orders_receipt (receipt_no),
+            KEY idx_orders_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS order_items (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            order_id INT UNSIGNED NOT NULL,
+            menu_item_id INT UNSIGNED NOT NULL,
+            item_name VARCHAR(100) NOT NULL,
+            quantity INT UNSIGNED NOT NULL,
+            unit_price DECIMAL(10,2) NOT NULL,
+            subtotal DECIMAL(12,2) NOT NULL,
+            PRIMARY KEY (id),
+            KEY idx_order_items_order (order_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
 
     $userCount = (int) $pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
